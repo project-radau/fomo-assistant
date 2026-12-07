@@ -1,7 +1,6 @@
 use crate::product::Product;
 
 pub mod amazon_browser;
-pub mod amazon;
 pub mod unieuro;
 
 pub async fn scrape_product(url: &str) -> anyhow::Result<Product> {
