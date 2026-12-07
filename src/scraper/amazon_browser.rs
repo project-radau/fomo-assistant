@@ -6,14 +6,17 @@ use scraper::{Html, Selector};
 use crate::product::Product;
 
 pub async fn test_browser_scrape(url: &str) -> anyhow::Result<Product> {
+    let mut config = BrowserConfig::builder();
+
+    if let Ok(profile_dir) = std::env::var("FOMO_CHROMIUM_PROFILE") {
+        config = config.user_data_dir(profile_dir);
+    }
+
     let (mut browser, mut handler) = Browser::launch(
-        BrowserConfig::builder()
-            .no_sandbox()
-            .with_head()
+        config
             .build()
             .map_err(|err| anyhow::anyhow!("Could not configure Chrome: {err}"))?
-    )
-    .await
+    ).await
     .context("Could not launch Chrome")?;
 
     tokio::spawn(async move {
