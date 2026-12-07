@@ -8,6 +8,7 @@ use crate::product::Product;
 pub async fn test_browser_scrape(url: &str) -> anyhow::Result<Product> {
     let (mut browser, mut handler) = Browser::launch(
         BrowserConfig::builder()
+            .no_sandbox()
             .with_head()
             .build()
             .map_err(|err| anyhow::anyhow!("Could not configure Chrome: {err}"))?
