@@ -1,4 +1,5 @@
 use crate::product::Product;
+use crate::currency;
 use scraper::Selector;
 use anyhow::Context;
 
@@ -23,6 +24,9 @@ pub async fn scrape_product(url: &str) -> anyhow::Result<Product> {
         .text()
         .collect();
 
+    let currency = currency::detect_currency(&current_price_string)
+        .context("could not identify currency")?;
+
     let current_price = cleanup_current_value(&current_price_string)
         .parse::<f64>()
         .context("error converting price to value")?;
@@ -34,7 +38,7 @@ pub async fn scrape_product(url: &str) -> anyhow::Result<Product> {
         .text()
         .collect();
     
-    Ok(Product::new(product_title, current_price))
+    Ok(Product::new(product_title, current_price, current_price_string, currency))
 }
 
 fn cleanup_current_value(s: &str) -> String {

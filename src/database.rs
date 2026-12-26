@@ -60,6 +60,7 @@ pub fn initialize_database(conn: &Connection) -> anyhow::Result<()> {
             id INTEGER PRIMARY KEY,
             product_id INTEGER NOT NULL,
             price INTEGER NOT NULL,
+            original_price TEXT NOT NULL,
             timestamp INTEGER NOT NULL,
             FOREIGN KEY (product_id) REFERENCES products(id)
         )", 
@@ -77,6 +78,42 @@ pub fn initialize_database(conn: &Connection) -> anyhow::Result<()> {
         );", 
         ()
     ).context("could not create alert_logs table")?;
+
+    conn.execute(
+        "
+        CREATE TABLE IF NOT EXISTS currencies (
+            id INTEGER PRIMARY KEY,
+            code TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            symbol TEXT NOT NULL
+        );", 
+        ()
+    ).context("could not create currencies table")?;
+
+    conn.execute(
+        "INSERT OR IGNORE INTO currencies (id, code, name, symbol) VALUES (?1, ?2, ?3, ?4)",
+        (0, "EUR", "Euro", "€"),
+    ).context("could not insert euro currency standard values")?;
+
+    conn.execute(
+        "INSERT OR IGNORE INTO currencies (id, code, name, symbol) VALUES (?1, ?2, ?3, ?4)",
+        (1, "CHF", "Schweizer Franken", "CHF"),
+    ).context("could not insert CHF currency standard values")?;
+
+    conn.execute(
+        "
+        CREATE TABLE IF NOT EXISTS exchange_rates (
+            id INTEGER PRIMARY KEY,
+            from_currency INTEGER NOT NULL,
+            to_currency INTEGER NOT NULL,
+            rate FLOAT NOT NULL,
+            date INTEGER NOT NULL,
+            FOREIGN KEY (from_currency) REFERENCES currencies(id),
+            FOREIGN KEY (to_currency) REFERENCES currencies(id),
+            UNIQUE (from_currency, to_currency)
+        );", 
+        ()
+    ).context("could not create exchange_rates table")?;
 
     Ok(())
 }
@@ -128,10 +165,10 @@ pub fn remove_product(conn: &mut Connection, id: i32) -> Result<usize, rusqlite:
     Ok(ret)
 }
 
-pub fn add_price_entry(conn: &Connection, product_id: i32, price: i64, timestamp: i64) -> Result<usize, rusqlite::Error> {
+pub fn add_price_entry(conn: &Connection, product_id: i32, price: i64, original_price: &str, timestamp: i64) -> Result<usize, rusqlite::Error> {
     conn.execute(
-        "INSERT INTO price_history (product_id, price, timestamp) VALUES (?1, ?2, ?3)",
-        (product_id, price, timestamp),
+        "INSERT INTO price_history (product_id, price, original_price, timestamp) VALUES (?1, ?2, ?3, ?4)",
+        (product_id, price, original_price, timestamp),
     )
 }
 
@@ -183,6 +220,75 @@ pub fn save_telegram_offset(
         "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         ("telegram_offset", offset),
     )
+}
+
+pub fn get_currency_id_by_code(
+    conn: &Connection,
+    code: &str,
+) -> Result<Option<i64>, rusqlite::Error> {
+    conn.query_row(
+        "SELECT id FROM currencies WHERE code = ?1",
+        [code],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+pub fn get_currency_codes(conn: &Connection) -> Result<Vec<String>, rusqlite::Error> {
+    let mut stmt = conn.prepare(
+        "SELECT code FROM currencies"
+    )?;
+
+    let currencies = stmt.query_map([], |row| {
+        row.get(0)
+    })?;
+
+    currencies.collect()
+}
+
+pub fn get_exchange_rate(
+    conn: &Connection,
+    from_currency: &str,
+    to_currency: &str
+) -> Result<Option<f64>, rusqlite::Error> {
+    conn.query_row(
+        "SELECT er.rate
+        FROM exchange_rates er
+        JOIN currencies fc ON er.from_currency = fc.id
+        JOIN currencies tc ON er.to_currency = tc.id
+        WHERE fc.code = ?1 AND tc.code = ?2
+        LIMIT 1",
+        [from_currency, to_currency],
+        |row| Ok(row.get(0)?),
+    )
+    .optional()
+}
+
+pub fn add_exchange_rate(
+    conn: &Connection,
+    from_currency: &str,
+    to_currency: &str,
+    rate: f64,
+    date: i64,
+) -> anyhow::Result<()> {
+    let from_currency_id = get_currency_id_by_code(conn, from_currency)?
+        .context("from currency not found")?;
+
+    let to_currency_id = get_currency_id_by_code(conn, to_currency)?
+        .context("to currency not found")?;
+
+    conn.execute(
+        "
+        INSERT INTO exchange_rates (from_currency, to_currency, rate, date)
+        VALUES (?1, ?2, ?3, ?4)
+        ON CONFLICT (from_currency, to_currency)
+        DO UPDATE SET
+            rate = excluded.rate,
+            date = excluded.date",
+        (from_currency_id, to_currency_id, rate, date),
+    )?;
+
+    Ok(())
 }
 
 pub fn create_backup(conn: &Connection) -> anyhow::Result<()> {

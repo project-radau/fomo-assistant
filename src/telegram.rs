@@ -248,7 +248,7 @@ async fn process_telegram_list(conn: &Connection) -> Result<()> {
 
     for product in products {
         message.push_str(&format!(
-            "| {} | {} | {:.2} |\n",
+            "| {} | {} | {:.2}€ |\n",
             product.id,
             product.url,
             product.threshold
@@ -365,7 +365,7 @@ async fn process_telegram_check(conn: &Connection) -> Result<()> {
         };
 
         message.push_str(&format!(
-            "| {} | {} | {:.2} | {} |\n",
+            "| {} | {}€ | {:.2}€ | {} |\n",
             product_name,
             current_price,
             result.target_price,
@@ -389,7 +389,7 @@ pub async fn send_price_alerts(
         if should_send_alert {
             if let Some(price) = result.current_price {
                 let alert_message = format!(
-                    "Price alert!\n{}\nCurrent price: {:.2}\nTarget price: {:.2}\nProduct URL: {}",
+                    "Price alert!\n{}\nCurrent price: {:.2}€\nTarget price: {:.2}€\nProduct URL: {}",
                     result.product_name,
                     price,
                     result.target_price,

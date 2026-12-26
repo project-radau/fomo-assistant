@@ -10,6 +10,7 @@ mod product;
 mod database;
 mod telegram;
 mod price_tracker;
+mod currency;
 
 #[derive(Parser)]
 #[command(author, version, about, long_about = None)]
@@ -59,6 +60,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     result?;
                 }
                 result = database::run_backup_scheduler() => {
+                    result?;
+                }
+                result = currency::run_exchange_rate_scheduler() => {
                     result?;
                 }
             }
@@ -140,14 +144,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
 
                 let current_price = match result.current_price {
-                    Some(price) => format!("{price:.2}"),
+                    Some(price) => format!("{price:.2}€"),
                     None => "-".to_string(),
                 };
 
                 table.add_row(vec![
                     Cell::new(&result.product_name),
                     Cell::new(&current_price),
-                    Cell::new(&format!("{:.2}", result.target_price)),
+                    Cell::new(&format!("{:.2}€", result.target_price)),
                     Cell::new(status_text).fg(status_color),
                 ]);
 

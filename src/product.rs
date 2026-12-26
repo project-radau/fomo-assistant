@@ -1,8 +1,11 @@
 use std::fmt;
+use crate::currency::Currency;
 
 pub struct Product {
     name: String,
-    value: f64
+    value: f64,
+    original_price: String,
+    currency: Currency
 }
 
 impl std::fmt::Display for Product {
@@ -12,10 +15,12 @@ impl std::fmt::Display for Product {
 }
 
 impl Product {
-    pub fn new(name: String, value: f64) -> Self {
+    pub fn new(name: String, value: f64, original_price: String, currency: Currency) -> Self {
         Self {
             name,
-            value
+            value,
+            original_price,
+            currency
         }
     }
 
@@ -23,11 +28,15 @@ impl Product {
         self.value
     }
 
-    pub fn value_in_cents(&self) -> i64 {
-        (self.value * 100.0) as i64
-    }
-
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub fn original_price(&self) -> &str {
+        &self.original_price
+    }
+
+    pub fn currency(&self) -> &Currency {
+        &self.currency
     }
 }

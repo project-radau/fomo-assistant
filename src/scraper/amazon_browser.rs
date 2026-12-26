@@ -4,6 +4,7 @@ use chromiumoxide::browser::{Browser, BrowserConfig};
 use futures::StreamExt;
 use scraper::{Html, Selector};
 use crate::product::Product;
+use crate::currency;
 
 pub async fn scrape_product(url: &str) -> anyhow::Result<Product> {
     let mut config = BrowserConfig::builder();
@@ -55,6 +56,9 @@ pub async fn scrape_product(url: &str) -> anyhow::Result<Product> {
         .text()
         .collect::<String>();
 
+    let currency = currency::detect_currency(&price_text)
+        .context("could not identify currency")?;
+
     let price = price_text
         .replace("CHF", "")
         .replace("€", "")
@@ -65,5 +69,5 @@ pub async fn scrape_product(url: &str) -> anyhow::Result<Product> {
 
     browser.close().await?;
 
-    Ok(Product::new(title, price))
+    Ok(Product::new(title, price, price_text, currency))
 }

@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use chrono::{Local, Timelike, Duration as ChronoDuration};
 
 use crate::database;
+use crate::currency;
 
 pub struct CheckResult {
     pub product_name: String,
@@ -29,12 +30,20 @@ pub async fn check_products(conn: &Connection) -> Result<Vec<CheckResult>> {
     for product_db in current_products_db {
         match crate::scraper::scrape_product(&product_db.url).await {
             Ok(product) => {
-                match database::add_price_entry(&conn, product_db.id, product.value_in_cents(), get_current_time_in_ms()) {
+                let price_eur = currency::convert_to_eur(
+                    conn,
+                    product.value(),
+                    product.currency(),
+                )?;
+
+                let price_in_cents = (price_eur * 100.0).round() as i64;
+                
+                match database::add_price_entry(&conn, product_db.id, price_in_cents, product.original_price(), get_current_time_in_ms()) {
                     Ok(_) => {}
                     Err(err) => tracing::error!("Could not save price history: {err:#}")
                 }
 
-                let status = if product.value_in_cents() <= product_db.threshold_in_cents() {
+                let status = if price_in_cents <= product_db.threshold_in_cents() {
                     CheckStatus::Buy
                 } else {
                     CheckStatus::Wait
@@ -42,7 +51,7 @@ pub async fn check_products(conn: &Connection) -> Result<Vec<CheckResult>> {
 
                 let alert_due = if let CheckStatus::Buy = status {
                     is_alert_due(
-                        product.value_in_cents(),
+                        price_in_cents,
                         database::get_last_alert(conn, product_db.id)?,
                         get_current_time_in_ms(),
                     )
@@ -52,7 +61,7 @@ pub async fn check_products(conn: &Connection) -> Result<Vec<CheckResult>> {
 
                 results.push(CheckResult {
                     product_name: product.name().to_string(),
-                    current_price: Some(product.value()),
+                    current_price: Some(price_eur),
                     target_price: product_db.threshold,
                     status: status,
                     alert_due: alert_due,
