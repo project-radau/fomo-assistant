@@ -174,6 +174,10 @@ async fn set_bot_commands() -> Result<serde_json::Value> {
             "description": "Check current prices"
         },
         {
+            "command": "history",
+            "description": "Check price history of all products"
+        },
+        {
             "command": "help",
             "description": "Show available commands"
         }
@@ -222,9 +226,12 @@ async fn process_telegram_message(conn: &mut Connection, message: &str) -> Resul
         "/remove" => {
             process_telegram_remove(conn, message).await?;
         },
+        "/history" if message_splits.len() == 1 => {
+            process_telegram_history(conn).await?;
+        },
         "/help" if message_splits.len() == 1 => {
             process_telegram_help().await?;
-        }
+        },
         _ => {
             send_message("command not found").await?;
         }
@@ -250,7 +257,7 @@ async fn process_telegram_list(conn: &Connection) -> Result<()> {
         message.push_str(&format!(
             "| {} | {} | {:.2}€ |\n",
             product.id,
-            product.url,
+            product.name,
             product.threshold
         ));
     }
@@ -292,7 +299,7 @@ async fn process_telegram_add(conn: &Connection, message: &str) -> Result<()> {
                 }
             };
 
-        let result = database::add_product(&conn, parsed_url.as_str(), threshold)?;
+        let result = database::add_product(&conn, None, parsed_url.as_str(), threshold)?;
         if result != 0 {
             send_message("Product successfully added").await?;
         }
@@ -378,6 +385,51 @@ async fn process_telegram_check(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+async fn process_telegram_history(conn: &Connection) -> Result<()> {
+    let products = database::get_products(conn)?;
+
+    if products.is_empty() {
+        send_message("Your product list is empty.").await?;
+        return Ok(());
+    }
+
+    for product in products {
+
+        let price_history = database::get_price_history(conn, product.id)?;
+
+        if price_history.is_empty() {
+            continue;
+        }
+
+        let mut message = format!("**{}**\n\n", product.name);
+        
+        message.push_str(
+            "| Price | Date |\n\
+            |---:|---:|\n"
+        );
+
+        for price_entry in price_history {
+            message.push_str(&format!(
+                "| {:.2}€ | {} |\n",
+                (price_entry.0 as f64 / 100.0),
+                chrono::DateTime::from_timestamp_millis(price_entry.1).unwrap().with_timezone(&chrono::Local).format("%d.%m.%Y %H:%M")
+            ));
+        }
+
+        if let Some(extremes) = database::get_price_extremes(conn, product.id)? {
+            message.push_str(&format!("Highest: **{:.2}€** at {}\n\nLowest: **{:.2}€** at {}\n", 
+                (extremes.2 as f64) / 100.0, 
+                chrono::DateTime::from_timestamp_millis(extremes.3).unwrap().with_timezone(&chrono::Local).format("%d.%m.%Y %H:%M"), 
+                (extremes.0 as f64) / 100.0, 
+                chrono::DateTime::from_timestamp_millis(extremes.1).unwrap().with_timezone(&chrono::Local).format("%d.%m.%Y %H:%M")));
+        }
+
+        send_rich_message(&message).await?;
+    }
+
+    Ok(())
+}
+
 pub async fn send_price_alerts(
     conn: &Connection,
     results: &[price_tracker::CheckResult],
@@ -416,7 +468,8 @@ async fn process_telegram_help() -> Result<()> {
         /add URL THRESHOLD - Add a product\n\
         /remove ID - Remove a product\n\
         /list - Show all products\n\
-        /check - Check current prices";
+        /check - Check current prices\n\
+        /history - Show price history of all products";
 
     send_message(message).await?;
 

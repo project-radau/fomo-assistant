@@ -30,6 +30,11 @@ pub async fn check_products(conn: &Connection) -> Result<Vec<CheckResult>> {
     for product_db in current_products_db {
         match crate::scraper::scrape_product(&product_db.url).await {
             Ok(product) => {
+                match database::update_product_name(conn, product_db.id, product.name()) {
+                    Ok(_) => { }
+                    Err(err) => tracing::error!("Could not update product name: {err:#}")
+                }
+                
                 let price_eur = currency::convert_to_eur(
                     conn,
                     product.value(),

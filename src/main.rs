@@ -68,7 +68,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         },
         Commands::Add { url, threshold } =>  {
-            database::add_product(&conn, &url, threshold)?;
+            database::add_product(&conn, None, &url, threshold)?;
         },
         Commands::Remove => {
             let current_products_db = database::get_products(&conn)?;

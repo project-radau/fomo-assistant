@@ -7,6 +7,7 @@ use std::fmt;
 #[derive(Debug)]
 pub struct ProductDatabase {
     pub id: i32,
+    pub name: String,
     pub url: String,
     pub threshold: f64
 }
@@ -49,6 +50,7 @@ pub fn initialize_database(conn: &Connection) -> anyhow::Result<()> {
     conn.execute(
         "CREATE TABLE IF NOT EXISTS products (
             id   INTEGER PRIMARY KEY,
+            name TEXT NOT NULL DEFAULT '',
             url TEXT NOT NULL UNIQUE,
             threshold FLOAT NOT NULL
         )",
@@ -66,6 +68,12 @@ pub fn initialize_database(conn: &Connection) -> anyhow::Result<()> {
         )", 
         ()
     ).context("could not create price_history table")?;
+
+    conn.execute(
+    "CREATE INDEX IF NOT EXISTS idx_price_history_product_price_timestamp
+        ON price_history (product_id, price, timestamp)",
+        (),
+    ).context("could not create price_history index")?;
 
     conn.execute(
         "
@@ -120,15 +128,16 @@ pub fn initialize_database(conn: &Connection) -> anyhow::Result<()> {
 
 pub fn get_products(conn: &Connection) -> Result<Vec<ProductDatabase>, rusqlite::Error> {
     let mut stmt = conn.prepare(
-        "SELECT * FROM products"
+        "SELECT id, name, url, threshold FROM products"
     )?;
 
     let products = stmt.query_map([], |row| {
         Ok(
             ProductDatabase {
                 id: row.get(0)?,
-                url: row.get(1)?,
-                threshold: row.get(2)?
+                name: row.get(1)?,
+                url: row.get(2)?,
+                threshold: row.get(3)?
             }
         )
     })?;
@@ -136,10 +145,20 @@ pub fn get_products(conn: &Connection) -> Result<Vec<ProductDatabase>, rusqlite:
     products.collect()
 }
 
-pub fn add_product(conn: &Connection, url: &str, threshold: f64) -> Result<usize, rusqlite::Error> {
+pub fn add_product(conn: &Connection, name: Option<&str>, url: &str, threshold: f64) -> Result<usize, rusqlite::Error> {
     conn.execute(
-        "INSERT OR IGNORE INTO products (url, threshold) VALUES (?1, ?2)",
-        (url, threshold),
+        "INSERT OR IGNORE INTO products (name, url, threshold) VALUES (?1, ?2, ?3)",
+        (name.unwrap_or(url), url, threshold),
+    )
+}
+
+pub fn update_product_name(conn: &Connection, product_id: i32, new_name: &str) -> Result<usize, rusqlite::Error> {
+    conn.execute(
+        "
+        UPDATE products 
+        SET name = ?1 
+        WHERE id = ?2",
+        (new_name, product_id),
     )
 }
 
@@ -170,6 +189,66 @@ pub fn add_price_entry(conn: &Connection, product_id: i32, price: i64, original_
         "INSERT INTO price_history (product_id, price, original_price, timestamp) VALUES (?1, ?2, ?3, ?4)",
         (product_id, price, original_price, timestamp),
     )
+}
+
+pub fn get_price_history(
+    conn: &Connection,
+    product_id: i32
+) -> Result<Vec<(i64, i64)>, rusqlite::Error> {
+    let mut stmt = conn.prepare(
+        "
+        SELECT      ph.price, MIN(ph.timestamp)
+        FROM        price_history ph
+        WHERE       ph.product_id = ?1
+        GROUP BY    ph.price
+        ORDER BY    MIN(ph.timestamp)
+        "
+    )?;
+
+    let prices = stmt.query_map([product_id], |row| {
+        Ok(
+            (row.get(0)?, row.get(1)?)
+        )
+    })?;
+
+    prices.collect()
+}
+
+pub fn get_price_extremes(
+    conn: &Connection,
+    product_id: i32,
+) -> Result<Option<(i64, i64, i64, i64)>, rusqlite::Error> {
+    conn.query_row(
+        "
+            SELECT
+                (SELECT price
+                FROM price_history
+                WHERE product_id = ?1
+                ORDER BY price ASC, timestamp ASC
+                LIMIT 1) AS lowest_price,
+
+                (SELECT timestamp
+                FROM price_history
+                WHERE product_id = ?1
+                ORDER BY price ASC, timestamp ASC
+                LIMIT 1) AS lowest_timestamp,
+
+                (SELECT price
+                FROM price_history
+                WHERE product_id = ?1
+                ORDER BY price DESC, timestamp ASC
+                LIMIT 1) AS highest_price,
+
+                (SELECT timestamp
+                FROM price_history
+                WHERE product_id = ?1
+                ORDER BY price DESC, timestamp ASC
+                LIMIT 1) AS highest_timestamp;
+        ",
+        [product_id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )
+    .optional()
 }
 
 pub fn add_alert_log(
@@ -443,8 +522,8 @@ mod tests {
 
         initialize_database(&conn)?;
 
-        assert_eq!(add_product(&conn, "abc", 500.0)?, 1);
-        assert_eq!(add_product(&conn, "abc", 300.0)?, 0);
+        assert_eq!(add_product(&conn, None, "abc", 500.0)?, 1);
+        assert_eq!(add_product(&conn, None, "abc", 300.0)?, 0);
 
         Ok(())
     }
