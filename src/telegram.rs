@@ -255,12 +255,12 @@ async fn process_telegram_list(conn: &Connection) -> Result<()> {
 
     for product in products {
 
-        tracing::info!("Product name: {:?}", product.name);
+        tracing::info!("Product name: {:?}", sanitize_markdown_table_cell(&product.name));
 
         message.push_str(&format!(
             "| {} | {} | {} | {:.2}€ |\n",
             product.id,
-            product.name,
+            sanitize_markdown_table_cell(&product.name),
             product.url,
             product.threshold
         ));
@@ -377,7 +377,7 @@ async fn process_telegram_check(conn: &Connection) -> Result<()> {
 
         message.push_str(&format!(
             "| {} | {}€ | {:.2}€ | {} |\n",
-            product_name,
+            sanitize_markdown_table_cell(&product_name),
             current_price,
             result.target_price,
             status_text
@@ -405,7 +405,7 @@ async fn process_telegram_history(conn: &Connection) -> Result<()> {
             continue;
         }
 
-        let mut message = format!("**{}**\n\n", product.name);
+        let mut message = format!("**{}**\n\n", sanitize_markdown_table_cell(&product.name));
         
         message.push_str(
             "| Price | Date |\n\
@@ -494,6 +494,16 @@ fn validate_url(url: &str) -> anyhow::Result<url::Url> {
     let parsed_url = url::Url::parse(&normalized_url)?;
     
     Ok(parsed_url)
+}
+
+fn sanitize_markdown_table_cell(input: &str) -> String {
+    String::from(
+        input
+            .replace("\\", "\\\\")
+            .replace("|", "\\|")
+            .replace("\n", "")
+            .replace("\r", "")
+    )
 }
 
 // Source - https://stackoverflow.com/a/44378174
