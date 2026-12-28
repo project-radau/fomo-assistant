@@ -249,15 +249,19 @@ async fn process_telegram_list(conn: &Connection) -> Result<()> {
     }
 
     let mut message = String::from(
-        "| ID | Product | Target Price |\n\
-         |---:|---|---:|\n"
+        "| ID | Product | URL | Target Price |\n\
+         |---:|---|---|---:|\n"
     );
 
     for product in products {
+
+        tracing::info!("Product name: {:?}", product.name);
+
         message.push_str(&format!(
-            "| {} | {} | {:.2}€ |\n",
+            "| {} | {} | {} | {:.2}€ |\n",
             product.id,
             product.name,
+            product.url,
             product.threshold
         ));
     }
