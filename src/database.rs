@@ -52,7 +52,9 @@ pub fn initialize_database(conn: &Connection) -> anyhow::Result<()> {
             id   INTEGER PRIMARY KEY,
             name TEXT NOT NULL DEFAULT '',
             url TEXT NOT NULL UNIQUE,
-            threshold FLOAT NOT NULL
+            threshold FLOAT NOT NULL,
+            scraping_failed INTEGER NOT NULL DEFAULT 0,
+            last_scraping_error TEXT
         )",
         (), // empty list of parameters.
     ).context("could not create products table")?;
@@ -182,6 +184,25 @@ pub fn remove_product(conn: &mut Connection, id: i32) -> Result<usize, rusqlite:
 
     tx.commit()?;
     Ok(ret)
+}
+
+pub fn get_scraping_status(conn: &Connection, product_id: i32) -> Result<bool, rusqlite::Error> {
+    conn.query_row(
+        "SELECT scraping_failed FROM products WHERE id = ?1",
+        [product_id],
+        |row| row.get(0),
+    )
+}
+
+pub fn update_scraping_status(conn: &Connection, product_id: i32, failed: bool, error: Option<&str>) -> Result<usize, rusqlite::Error> {
+    conn.execute(
+        "
+        UPDATE products 
+        SET scraping_failed = ?1,
+            last_scraping_error = COALESCE(?2, last_scraping_error)
+        WHERE id = ?3",
+        (failed, error, product_id),
+    )
 }
 
 pub fn add_price_entry(conn: &Connection, product_id: i32, price: i64, original_price: &str, timestamp: i64) -> Result<usize, rusqlite::Error> {

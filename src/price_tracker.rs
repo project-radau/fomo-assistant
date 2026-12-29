@@ -5,6 +5,7 @@ use chrono::{Local, Timelike, Duration as ChronoDuration};
 
 use crate::database;
 use crate::currency;
+use crate::telegram;
 
 pub struct CheckResult {
     pub product_name: String,
@@ -30,6 +31,11 @@ pub async fn check_products(conn: &Connection) -> Result<Vec<CheckResult>> {
     for product_db in current_products_db {
         match crate::scraper::scrape_product(&product_db.url).await {
             Ok(product) => {
+                if database::get_scraping_status(conn, product_db.id)? {
+                    telegram::send_message(&format!("Product {} is now available again.", product.name())).await?;
+                    database::update_scraping_status(conn, product_db.id, false, None)?;
+                }
+                
                 match database::update_product_name(conn, product_db.id, product.name()) {
                     Ok(_) => { }
                     Err(err) => tracing::error!("Could not update product name: {err:#}")
@@ -75,6 +81,11 @@ pub async fn check_products(conn: &Connection) -> Result<Vec<CheckResult>> {
                 });
             }
             Err(err) => {
+                if !database::get_scraping_status(conn, product_db.id)? {
+                    let error_message = err.to_string();
+                    telegram::send_message(&format!("Product {} encountered an error while scraping: {}", product_db.name, &error_message)).await?;
+                    database::update_scraping_status(conn, product_db.id, true, Some(&error_message))?;
+                }
                 tracing::warn!("Could not scrape product {}: {err:#}", product_db.url);
                 results.push(CheckResult {
                     product_name: product_db.url.clone(),
